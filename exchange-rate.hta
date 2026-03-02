@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Exchange Rate Monitor</title>
+    <HTA:APPLICATION
+        ID="ExchangeRateApp"
+        APPLICATIONNAME="Exchange Rate Monitor"
+        BORDER="thin"
+        BORDERSTYLE="normal"
+        CAPTION="yes"
+        ICON=""
+        MAXIMIZEBUTTON="no"
+        MINIMIZEBUTTON="yes"
+        SHOWINTASKBAR="yes"
+        SINGLEINSTANCE="yes"
+        SYSMENU="yes"
+        VERSION="1.0"
+        WINDOWSTATE="normal"
+    />
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #eee;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 400px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 20px;
+            font-size: 24px;
+            color: #fff;
+        }
+        
+        .currency-card {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            padding: 20px;
+            margin-bottom: 15px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .currency-header {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        
+        .currency-flag {
+            font-size: 32px;
+            margin-right: 15px;
+        }
+        
+        .currency-name {
+            font-size: 18px;
+            font-weight: 600;
+        }
+        
+        .currency-rate {
+            font-size: 36px;
+            font-weight: 700;
+            text-align: right;
+        }
+        
+        .currency-change {
+            font-size: 14px;
+            text-align: right;
+            margin-top: 5px;
+        }
+        
+        .positive {
+            color: #4ade80;
+        }
+        
+        .negative {
+            color: #f87171;
+        }
+        
+        .neutral {
+            color: #94a3b8;
+        }
+        
+        .info-panel {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 15px;
+            margin-top: 20px;
+            font-size: 12px;
+            color: #94a3b8;
+        }
+        
+        .update-time {
+            text-align: center;
+            margin-top: 10px;
+            font-size: 11px;
+            color: #64748b;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #94a3b8;
+        }
+        
+        .error {
+            background: rgba(239, 68, 68, 0.2);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            border-radius: 12px;
+            padding: 15px;
+            text-align: center;
+            color: #fca5a5;
+        }
+        
+        .status-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        
+        .status-online {
+            background: #4ade80;
+            box-shadow: 0 0 10px #4ade80;
+        }
+        
+        .status-offline {
+            background: #f87171;
+        }
+        
+        .status-loading {
+            background: #fbbf24;
+            animation: pulse 1s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>💱 Exchange Rate</h1>
+        
+        <div id="usd-card" class="currency-card">
+            <div class="currency-header">
+                <span class="currency-flag">🇺🇸</span>
+                <span class="currency-name">USD / RUB</span>
+            </div>
+            <div class="currency-rate" id="usd-rate">--</div>
+            <div class="currency-change neutral" id="usd-change">загрузка...</div>
+        </div>
+        
+        <div id="eur-card" class="currency-card">
+            <div class="currency-header">
+                <span class="currency-flag">🇪🇺</span>
+                <span class="currency-name">EUR / RUB</span>
+            </div>
+            <div class="currency-rate" id="eur-rate">--</div>
+            <div class="currency-change neutral" id="eur-change">загрузка...</div>
+        </div>
+        
+        <div class="info-panel">
+            <span class="status-indicator status-loading" id="status-indicator"></span>
+            <span id="status-text">Подключение...</span>
+        </div>
+        
+        <div class="update-time" id="update-time"></div>
+    </div>
+
+    <script>
+        var UPDATE_INTERVAL = 60000; // 1 минута
+        var previousRates = {
+            usd: null,
+            eur: null
+        };
+        
+        function formatNumber(num) {
+            return num.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+        }
+        
+        function getChangeClass(current, previous) {
+            if (!previous) return 'neutral';
+            if (current > previous) return 'positive';
+            if (current < previous) return 'negative';
+            return 'neutral';
+        }
+        
+        function getChangeArrow(current, previous) {
+            if (!previous) return '';
+            if (current > previous) return '▲ ';
+            if (current < previous) return '▼ ';
+            return '';
+        }
+        
+        function formatChange(current, previous) {
+            if (!previous) return 'курс обновляется';
+            
+            var diff = current - previous;
+            var percent = (diff / previous) * 100;
+            var arrow = getChangeArrow(current, previous);
+            
+            if (diff === 0) return 'без изменений';
+            
+            return arrow + (diff > 0 ? '+' : '') + formatNumber(diff) + ' (' + (percent > 0 ? '+' : '') + percent.toFixed(3) + '%)';
+        }
+        
+        function updateTime() {
+            var now = new Date();
+            var timeStr = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            var dateStr = now.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+            document.getElementById('update-time').textContent = 'Последнее обновление: ' + timeStr + ' • ' + dateStr;
+        }
+        
+        function setStatus(status, text) {
+            var indicator = document.getElementById('status-indicator');
+            var statusText = document.getElementById('status-text');
+            
+            indicator.className = 'status-indicator status-' + status;
+            statusText.textContent = text;
+        }
+        
+        function fetchRates() {
+            setStatus('loading', 'Обновление...');
+            
+            // Используем API с CORS или альтернативный источник
+            var xhr = new XMLHttpRequest();
+            
+            // Пробуем основной API (CoinGecko - бесплатный, без ключа)
+            xhr.open('GET', 'https://api.exchangerate-api.com/v4/latest/RUB', true);
+            
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === 4) {
+                    if (xhr.status === 200) {
+                        try {
+                            var data = JSON.parse(xhr.responseText);
+                            var usdRate = 1 / data.rates.USD;
+                            var eurRate = 1 / data.rates.EUR;
+                            
+                            // Обновляем USD
+                            document.getElementById('usd-rate').textContent = formatNumber(usdRate) + ' ₽';
+                            document.getElementById('usd-change').textContent = formatChange(usdRate, previousRates.usd);
+                            document.getElementById('usd-change').className = 'currency-change ' + getChangeClass(usdRate, previousRates.usd);
+                            
+                            // Обновляем EUR
+                            document.getElementById('eur-rate').textContent = formatNumber(eurRate) + ' ₽';
+                            document.getElementById('eur-change').textContent = formatChange(eurRate, previousRates.eur);
+                            document.getElementById('eur-change').className = 'currency-change ' + getChangeClass(eurRate, previousRates.eur);
+                            
+                            // Сохраняем для сравнения
+                            previousRates.usd = usdRate;
+                            previousRates.eur = eurRate;
+                            
+                            updateTime();
+                            setStatus('online', 'Онлайн • обновление каждую минуту');
+                            
+                        } catch (e) {
+                            setError('Ошибка обработки данных');
+                        }
+                    } else {
+                        // Пробуем альтернативный API
+                        fetchAlternativeRates();
+                    }
+                }
+            };
+            
+            xhr.onerror = function() {
+                fetchAlternativeRates();
+            };
+            
+            xhr.send();
+        }
+        
+        function fetchAlternativeRates() {
+            var xhr = new XMLHttpRequest();
+            
+            // Альтернативный API
+            xhr.open('GET', 'https://open.er-api.com/v6/latest/RUB', true);
+            
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === 4) {
+                    if (xhr.status === 200) {
+                        try {
+                            var data = JSON.parse(xhr.responseText);
+                            var usdRate = 1 / data.rates.USD;
+                            var eurRate = 1 / data.rates.EUR;
+                            
+                            document.getElementById('usd-rate').textContent = formatNumber(usdRate) + ' ₽';
+                            document.getElementById('usd-change').textContent = formatChange(usdRate, previousRates.usd);
+                            document.getElementById('usd-change').className = 'currency-change ' + getChangeClass(usdRate, previousRates.usd);
+                            
+                            document.getElementById('eur-rate').textContent = formatNumber(eurRate) + ' ₽';
+                            document.getElementById('eur-change').textContent = formatChange(eurRate, previousRates.eur);
+                            document.getElementById('eur-change').className = 'currency-change ' + getChangeClass(eurRate, previousRates.eur);
+                            
+                            previousRates.usd = usdRate;
+                            previousRates.eur = eurRate;
+                            
+                            updateTime();
+                            setStatus('online', 'Онлайн • обновление каждую минуту');
+                            
+                        } catch (e) {
+                            setError('Ошибка обработки данных');
+                        }
+                    } else {
+                        setError('Не удалось получить курсы');
+                    }
+                }
+            };
+            
+            xhr.onerror = function() {
+                setError('Ошибка соединения');
+            };
+            
+            xhr.send();
+        }
+        
+        function setError(message) {
+            setStatus('offline', message);
+            document.getElementById('usd-rate').textContent = '-- ₽';
+            document.getElementById('eur-rate').textContent = '-- ₽';
+        }
+        
+        // Запуск при старте
+        window.onload = function() {
+            fetchRates();
+            setInterval(fetchRates, UPDATE_INTERVAL);
+        };
+    </script>
+</body>
+</html>
